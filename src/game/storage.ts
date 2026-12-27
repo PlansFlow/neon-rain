@@ -12,7 +12,7 @@ export const DIFFICULTY: Record<Difficulty, { label: string; hp: number; dmg: nu
 };
 
 export interface Settings {
-  master: number; music: number; sfx: number;
+  master: number; sfx: number;
   shake: boolean; flashes: boolean; damageNumbers: boolean;
   difficulty: Difficulty;
 }
@@ -33,7 +33,7 @@ export interface SaveData { version: 1; best: number; muted: boolean; settings: 
 const KEY = 'neon-rain:save', LEGACY_BEST = 'neon-rain-best';
 
 export const defaultSettings = (reducedMotion = false): Settings => ({
-  master: .8, music: .55, sfx: .9, shake: !reducedMotion, flashes: !reducedMotion, damageNumbers: true, difficulty: 'normal',
+  master: .8, sfx: .9, shake: !reducedMotion, flashes: !reducedMotion, damageNumbers: true, difficulty: 'normal',
 });
 const defaultStats = (): Stats => ({ runs: 0, deaths: 0, bestWave: 0, kills: 0, seconds: 0, wins: 0 });
 
@@ -76,7 +76,7 @@ export function parseSave(raw: string | null, legacyBest: string | null, s: Shap
     muted: bool(o.muted, false),
     best: Math.max(int(o.best, 0, 1e12, 0), Number.isFinite(legacy) && legacy > 0 ? Math.min(1e12, Math.round(legacy)) : 0),
     settings: {
-      master: num(st.master, 0, 1, d.master), music: num(st.music, 0, 1, d.music), sfx: num(st.sfx, 0, 1, d.sfx),
+      master: num(st.master, 0, 1, d.master), sfx: num(st.sfx, 0, 1, d.sfx),
       shake: bool(st.shake, d.shake), flashes: bool(st.flashes, d.flashes), damageNumbers: bool(st.damageNumbers, d.damageNumbers),
       difficulty: isDifficulty(st.difficulty) ? st.difficulty : d.difficulty,
     },

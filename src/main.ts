@@ -110,8 +110,6 @@ function hud() {
     $('shop-btn').classList.toggle('afford', sim.cash >= next.price);
   } else { $('next-label').textContent = 'ARSENAL COMPLETE'; $('next-fill').style.width = '100%'; $('shop-btn').classList.remove('afford'); }
 
-  audio.setPaused(sim.mode === 'paused' || shopOpen || settingsOpen);
-  audio.setIntensity(sim.mode !== 'playing' ? .12 : bosses.length ? 1 : sim.lull > 0 ? .3 : Math.min(.85, .5 + sim.enemies.length / 150));
   if (sim.mode === 'playing') onboarding();
   if (lastMode !== sim.mode) {
     const prev = lastMode;
@@ -345,7 +343,7 @@ let settingsOpen = false, resumeAfterSettings = false, settingsReturn: HTMLEleme
 const setEl = $('settings');
 function applySettings() {
   const s = store.data.settings;
-  audio.setVolumes({ master: s.master, music: s.music, sfx: s.sfx });
+  audio.setVolumes({ master: s.master, sfx: s.sfx });
   sim.difficulty = { hp: DIFFICULTY[s.difficulty].hp, dmg: DIFFICULTY[s.difficulty].dmg };
   scene.opts = { shake: s.shake, flashes: s.flashes, damageNumbers: s.damageNumbers };
   for (const input of setEl.querySelectorAll<HTMLInputElement>('input[data-set]')) {

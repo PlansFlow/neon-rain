@@ -6,20 +6,19 @@ type Cue = 'shot' | 'kill' | 'hurt' | 'boom' | 'unlock' | 'wave' | 'spit' | 'arc
 /**
  * Everything you hear is synthesized here; no audio files ship with the game.
  *
- * Mix: three buses (sound effects, music, ambience) into a master gain. Effects go through a compressor, a per-cue
- * rate limit and a voice budget, so 35 guns firing at once stay readable. Music is a small step sequencer (pad, bass,
- * arpeggio, hats, kick) whose layers follow `setIntensity`; ambience is a filtered rain loop. Volumes are 0..1 and
- * persisted by the caller. The context is suspended while the tab is hidden.
+ * Mix: two buses (sound effects, rain ambience) into a master gain. Effects go through a compressor, a per-cue
+ * rate limit and a voice budget, so 35 guns firing at once stay readable. No music by design: the street, the rain
+ * and the guns are the soundtrack. Volumes are 0..1 and persisted by the caller. The context is suspended while the
+ * tab is hidden.
  */
 export class Sound {
   enabled = true;
   private ctx: AudioContext | null = null; private noise: AudioBuffer | null = null;
-  private sfxBus: GainNode | null = null; private musicBus: GainNode | null = null; private ambBus: GainNode | null = null; private master: GainNode | null = null;
-  private musicFilter: BiquadFilterNode | null = null; private rainGain: GainNode | null = null;
+  private sfxBus: GainNode | null = null; private ambBus: GainNode | null = null; private master: GainNode | null = null;
+  private rainGain: GainNode | null = null;
   private last: Record<string, number> = {}; private voices = 0;
-  private vol = { master: .8, music: .55, sfx: .9 };
-  private intensity = 0; private targetIntensity = 0; private paused = false; private mood: 'night' | 'dawn' = 'night'; private rain = 1;
-  private step = 0; private nextNote = 0; private timer = 0;
+  private vol = { master: .8, sfx: .9 };
+  private rain = 1;
 
   unlock() {
     if (!this.ctx) {
@@ -30,34 +29,25 @@ export class Sound {
       this.master = c.createGain(); this.master.connect(c.destination);
       const comp = c.createDynamicsCompressor(); comp.threshold.value = -20; comp.knee.value = 18; comp.ratio.value = 6; comp.attack.value = .003; comp.release.value = .18;
       this.sfxBus = c.createGain(); this.sfxBus.connect(comp); comp.connect(this.master);
-      this.musicFilter = c.createBiquadFilter(); this.musicFilter.type = 'lowpass'; this.musicFilter.frequency.value = 1400; this.musicFilter.Q.value = .6;
-      this.musicBus = c.createGain(); this.musicFilter.connect(this.musicBus); this.musicBus.connect(this.master);
       this.ambBus = c.createGain(); this.ambBus.connect(this.master);
       this.startRain(); this.applyVolumes();
-      this.nextNote = c.currentTime + .1;
-      this.timer = window.setInterval(() => this.schedule(), 50);
       document.addEventListener('visibilitychange', () => { if (!this.ctx) return; if (document.hidden) void this.ctx.suspend(); else void this.ctx.resume(); });
     }
     // 'suspended' after autoplay rules / tab switch, 'interrupted' after an iOS phone call or Siri
     if (this.ctx.state !== 'running' && this.ctx.state !== 'closed' && !document.hidden) void this.ctx.resume();
   }
 
-  setVolumes(v: { master: number; music: number; sfx: number }) { this.vol = { ...v }; this.applyVolumes(); }
+  setVolumes(v: { master: number; sfx: number }) { this.vol = { master: v.master, sfx: v.sfx }; this.applyVolumes(); }
   setEnabled(on: boolean) { this.enabled = on; this.applyVolumes(); }
-  /** 0 = calm (menus, breathers), ~.5 = combat, 1 = boss. Smoothed. */
-  setIntensity(v: number) { this.targetIntensity = Math.max(0, Math.min(1, v)); }
-  /** Pause ducks and darkens the music instead of cutting it. */
-  setPaused(p: boolean) { if (p === this.paused) return; this.paused = p; this.applyVolumes(); }
-  /** Night (minor, rain) or dawn (the ending: brighter chords, the rain stops). */
-  setMood(m: 'night' | 'dawn') { this.mood = m; this.rain = m === 'dawn' ? 0 : 1; this.applyVolumes(); }
+  /** Night (rain) or dawn (the ending: the rain stops). */
+  setMood(m: 'night' | 'dawn') { this.rain = m === 'dawn' ? 0 : 1; this.applyVolumes(); }
 
   private applyVolumes() {
     if (!this.ctx || !this.master) return;
     const t = this.ctx.currentTime, on = this.enabled ? 1 : 0;
     this.master.gain.setTargetAtTime(this.vol.master * on, t, .05);
     this.sfxBus!.gain.setTargetAtTime(this.vol.sfx, t, .05);
-    this.musicBus!.gain.setTargetAtTime(this.vol.music * .5 * (this.paused ? .55 : 1), t, .2);
-    this.ambBus!.gain.setTargetAtTime(Math.max(this.vol.sfx, this.vol.music) * .9, t, .2);
+    this.ambBus!.gain.setTargetAtTime(this.vol.sfx * .9, t, .2);
     this.rainGain?.gain.setTargetAtTime(.16 * this.rain, t, 1.5);
   }
 
@@ -69,57 +59,6 @@ export class Sound {
     const lfo = c.createOscillator(), depth = c.createGain(); lfo.frequency.value = .07; depth.gain.value = 900; lfo.connect(depth); depth.connect(lp.frequency); lfo.start();
     this.rainGain = c.createGain(); this.rainGain.gain.value = 0;
     src.connect(hp); hp.connect(lp); lp.connect(this.rainGain); this.rainGain.connect(this.ambBus!); src.start();
-  }
-
-  // ── Music ─────────────────────────────────────────────────────────
-  private static readonly BPM = 92;
-  private static readonly NIGHT = [[220, 261.6, 329.6], [174.6, 220, 261.6], [130.8, 164.8, 196], [196, 246.9, 293.7]]; // Am F C G
-  private static readonly DAWN = [[261.6, 329.6, 392], [196, 246.9, 293.7], [220, 261.6, 329.6], [174.6, 220, 261.6]]; // C G Am F
-
-  private schedule() {
-    const c = this.ctx; if (!c || c.state !== 'running') return;
-    this.intensity += (this.targetIntensity - this.intensity) * .04;
-    const sixteenth = 60 / Sound.BPM / 4;
-    if (this.nextNote < c.currentTime - .5) this.nextNote = c.currentTime + .05; // after a suspend: skip ahead, don't burst
-    const cutoff = (this.paused ? 500 : 700) + this.intensity * 2200 + (this.mood === 'dawn' ? 900 : 0);
-    this.musicFilter!.frequency.setTargetAtTime(cutoff, c.currentTime, .5);
-    while (this.nextNote < c.currentTime + .2) { this.note(this.step, this.nextNote, sixteenth); this.nextNote += sixteenth; this.step = (this.step + 1) % 64; }
-  }
-
-  private note(step: number, t: number, len: number) {
-    const chords = this.mood === 'dawn' ? Sound.DAWN : Sound.NIGHT, chord = chords[Math.floor(step / 16) % 4], s = step % 16, k = this.intensity;
-    if (s === 0) for (const hz of chord) this.pad(t, hz, len * 16);
-    if (k > .22 && s % 2 === 0) this.bass(t, chord[0] / 2, len * 1.6, s % 4 === 0 ? 1 : .6);
-    if (k > .5 && !this.paused) this.arp(t, chord[(s * 3 + (s >> 2)) % 3] * 2 * (s % 8 === 7 ? 2 : 1), len * .9);
-    if (k > .38 && s % 4 === 2) this.hat(t, .5);
-    if (k > .38 && s % 2 === 1 && k > .6) this.hat(t, .25);
-    if (k > .72 && s % 4 === 0) this.kick(t);
-  }
-  private pad(t: number, hz: number, d: number) {
-    const c = this.ctx!, g = c.createGain();
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.05, t + d * .25); g.gain.linearRampToValueAtTime(.035, t + d * .7); g.gain.linearRampToValueAtTime(0, t + d);
-    for (const det of [-7, 7]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = hz; o.detune.value = det; o.connect(g); o.start(t); o.stop(t + d + .05); }
-    g.connect(this.musicFilter!);
-  }
-  private bass(t: number, hz: number, d: number, accent: number) {
-    const c = this.ctx!, g = c.createGain(), o = c.createOscillator();
-    o.type = 'square'; o.frequency.value = hz; g.gain.setValueAtTime(.11 * accent, t); g.gain.exponentialRampToValueAtTime(.001, t + d);
-    o.connect(g); g.connect(this.musicFilter!); o.start(t); o.stop(t + d + .02);
-  }
-  private arp(t: number, hz: number, d: number) {
-    const c = this.ctx!, g = c.createGain(), o = c.createOscillator();
-    o.type = 'triangle'; o.frequency.value = hz; g.gain.setValueAtTime(.045, t); g.gain.exponentialRampToValueAtTime(.001, t + d);
-    o.connect(g); g.connect(this.musicBus!); o.start(t); o.stop(t + d + .02);
-  }
-  private hat(t: number, v: number) {
-    const c = this.ctx!, g = c.createGain(), n = c.createBufferSource(), f = c.createBiquadFilter();
-    n.buffer = this.noise; f.type = 'highpass'; f.frequency.value = 7000; g.gain.setValueAtTime(.05 * v, t); g.gain.exponentialRampToValueAtTime(.001, t + .05);
-    n.connect(f); f.connect(g); g.connect(this.musicBus!); n.start(t, Math.random()); n.stop(t + .06);
-  }
-  private kick(t: number) {
-    const c = this.ctx!, g = c.createGain(), o = c.createOscillator();
-    o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(42, t + .14); g.gain.setValueAtTime(.32, t); g.gain.exponentialRampToValueAtTime(.001, t + .22);
-    o.connect(g); g.connect(this.musicBus!); o.start(t); o.stop(t + .25);
   }
 
   // ── Effects ───────────────────────────────────────────────────────

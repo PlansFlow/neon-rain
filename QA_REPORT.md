@@ -35,6 +35,12 @@ Date: 2026-12-27. Every result below was actually run. Anything not run is liste
 - Pause → MAIN MENU → home shows CONTINUE WAVE 02 → resumes wave 2.
 - A real player session in the pane triggered the first-run hint "NEW WEAPON AFFORDABLE" as designed.
 
+## 1.2.0 HUD check (browser screenshots, 1095×1003 pane)
+- Play at wave 19: wave / HP / ammo / abilities / score sit on the edges. Nothing overlaps (one overlap, the header moving left when the logo was hidden, was found and fixed).
+- Pause: only the RAIN CHECK card, centered, over the blurred street.
+- Game over: the stats grid and RETRY WAVE / SETTINGS / MAIN MENU, centered, with no HUD behind.
+- Not checked: phone-size layouts after the HUD change.
+
 ## Performance (measured)
 **Rendering**, current build, Chromium at 60 Hz, 1095×1003 pane:
 | Scenario | Avg FPS | p50 | p95 | p99 | worst |
@@ -60,6 +66,6 @@ No regression. The simulation uses well under 1% of a frame, so rendering sets t
 - Real devices: iPhone/iPad Safari, Android Chrome, touch controls, iOS audio interruption.
 - Firefox and Safari desktop.
 - Full screen (blocked in the testing pane).
-- Listening tests of the new music and mix. It's synthesized and its code is checked, but no one has listened to it in this pass.
+- Listening tests of the new effects mix (music was removed in 1.2.0).
 - Before/after render FPS (only the current build's render FPS was measured).
 - Sessions longer than a few minutes.

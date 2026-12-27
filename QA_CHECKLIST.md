@@ -7,6 +7,12 @@ Run on the live build. Use `?qa=1` for the tester panel (bottom-left) when a ste
 - [ ] No CONTINUE button and no best score on a fresh install.
 - [ ] Open the browser console: no errors during load.
 
+## HUD (1.2)
+- [ ] During play the middle of the screen is free: wave top-left, HP bottom-left, ammo bottom-right, ability keys on the right edge, score and buttons top-right.
+- [ ] Pause and game over show only their card. No HUD panels behind it.
+- [ ] Ability tiles: ready ones are lit, locked ones are dim, hovering shows the name. Clicking still works.
+- [ ] There is no music. Effects and rain play, and the volume sliders are Master and Effects.
+
 ## Core loop
 - [ ] PLAY → controls toast appears. A/D move, mouse aims, left click fires, Space jumps, hold Space flies (jet bar), Shift dashes.
 - [ ] Jump buffer: press Space just before landing → you jump again immediately.
@@ -24,7 +30,7 @@ Run on the live build. Use `?qa=1` for the tester panel (bottom-left) when a ste
 ## Pause, settings, lifecycle
 - [ ] Esc pauses and resumes. Switching tab or window pauses. Coming back, no keys are "stuck".
 - [ ] Settings opens from home, pause, the header button and the O key. Opening it mid-run pauses; closing it resumes.
-- [ ] Volume sliders change audio live. Mute (M) survives a reload. Difficulty, shake, flashes and damage numbers survive a reload.
+- [ ] Master / Effects sliders change audio live. Mute (M) survives a reload. Difficulty, shake, flashes and damage numbers survive a reload.
 - [ ] Turning off screen shake / flashes: big explosions and boss deaths don't shake or flash.
 - [ ] Full screen (V or the button) works on desktop Chrome, Firefox, Safari, Android Chrome. The button is hidden on iPhone.
 - [ ] Resize the window and rotate a phone during play: the game rescales with nothing cut off.

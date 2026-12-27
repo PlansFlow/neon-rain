@@ -321,3 +321,51 @@
 #qa{position:fixed;left:8px;bottom:8px;z-index:100;background:#000c;border:1px solid #9cff7a66;color:#cfffbf;font:11px/1.4 monospace;padding:8px;display:flex;flex-direction:column;gap:5px;max-width:300px}
 #qa pre{margin:0;white-space:pre}#qa button,#qa input{background:#132;border:1px solid #9cff7a55;color:#cfffbf;font:10px monospace;padding:3px 6px;margin-right:4px}#qa input{width:52px}
 @media(prefers-reduced-motion:reduce){.set-card{animation:none}}
+
+/* ── Focus HUD (1.2): the street is the screen ─────────────────────────────
+   Small, quiet panels pinned to the edges; no duplicate readouts; nothing in the middle third.
+   Pause and game over hide the combat HUD entirely so their screen reads cleanly. */
+#stage.playing #status,#stage.playing #objective,#stage.paused #status,#stage.paused #objective,#stage.over #status,#stage.over #objective{display:none!important}
+#stage.paused footer,#stage.over footer{display:none!important}
+#stage.playing .brand{visibility:hidden}
+/* top-left: wave */
+#hud-wave{left:2.2%;top:3.2%;min-width:0;width:clamp(132px,12vw,160px);padding:6px 9px 7px;background:#0a112080;border-left-width:2px}
+.hw-label{font-size:9px;letter-spacing:2px}#hw-num{font-size:clamp(17px,1.7vw,22px)!important}.hw-of{font-size:10px}
+.hw-bar{height:2px;margin:5px 0 5px}.hw-stats{gap:8px;font-size:8px;letter-spacing:1.2px;white-space:nowrap}.hw-stats span{display:flex;align-items:baseline}.hw-stats b{font-size:10px;margin-left:3px}
+#hw-next{font-size:9px;letter-spacing:1.6px}#hw-next.on{height:12px;margin-top:4px}
+.playing #combo{top:calc(3.2% + 66px);left:2.2%;font-size:10px;letter-spacing:1.6px}
+/* bottom-left: HP, dash, jet */
+#hud-hp{left:2.2%;bottom:3.2%;width:clamp(140px,14vw,190px);padding:6px 9px 7px;background:#0a112080}
+.hp-top{gap:4px;margin-bottom:5px}.hp-label{font-size:9px;letter-spacing:2px}#hp-now{font-size:clamp(15px,1.5vw,19px)!important}.hp-max{display:none}
+#hp-dash{font-size:7px!important;letter-spacing:1.2px}.hp-bar{height:6px;clip-path:polygon(0 0,100% 0,calc(100% - 3px) 100%,0 100%)}
+.jet-row{margin-top:5px;font-size:7px;gap:6px}.jet-row .jet-bar{height:2px}
+/* bottom-right: ammo */
+#stage>#ammo-readout{right:2.2%;bottom:3.2%;min-width:0;width:clamp(110px,10vw,140px);padding:5px 8px;column-gap:8px;background:#0a112080}
+#ammo-number{font-size:clamp(14px,1.4vw,18px)!important}#ammo-kind{font-size:6px!important;letter-spacing:1px}
+#equipped-name{font-size:8px!important;letter-spacing:1px}.ammo-track{margin-top:4px;height:2px}
+/* right edge: abilities as a slim column of key tiles */
+#abilities{right:2.2%;top:50%!important;transform:translateY(-50%);gap:5px}
+#abilities .ab{display:grid;grid-template-columns:22px;grid-template-rows:22px 2px auto;row-gap:3px;min-width:0;width:auto;padding:4px;background:#0a112070;border:1px solid #ffffff14;border-left-width:1px;justify-items:center}
+#abilities .ab kbd{grid-row:auto;width:22px;height:22px;font-size:11px}
+#abilities .ab b{display:none}
+#abilities .ab span{grid-row:3;font-size:7px;letter-spacing:.5px;text-align:center;max-width:44px;overflow:hidden;text-overflow:clip}
+#abilities .ab-bar{grid-column:1;grid-row:2;width:22px;height:2px}
+#abilities .ab.locked{opacity:.32}#abilities .ab.locked span{display:none}
+#abilities .ab.ready kbd{animation:none}
+/* header: small score/cash, quiet buttons that light up on hover */
+header{top:3.2%;left:2.2%;right:2.2%}
+.playing .score{gap:1px}.playing .score .eyebrow{font-size:7px;letter-spacing:2px}
+.playing .score strong{font-size:clamp(15px,1.5vw,20px)!important;letter-spacing:1px}.playing .score #cash{font-size:11px}
+.playing .utilities{gap:4px;opacity:.5;transition:opacity .2s}.playing .utilities:hover,.playing .utilities:focus-within{opacity:1}
+.playing .utilities button{height:24px;font-size:8px;padding:0 7px;min-width:24px}
+/* top centre: thin boss bar, quieter toasts */
+#boss{top:10%;width:min(36%,420px)}#boss span{font-size:8px;letter-spacing:3px;margin-bottom:3px}.boss-bar{height:5px}#boss.final .boss-bar{height:7px}
+#toast{top:22%}#toast b{font-size:clamp(20px,2.8vw,40px)}#toast span{font-size:clamp(8px,.7vw,11px);letter-spacing:2px}
+#toast.unlock b,#toast.legend b,#toast.final b{font-size:clamp(14px,1.6vw,24px)!important}
+/* pause / game over: the combat HUD steps away, the card owns the screen */
+#stage.paused header,#stage.paused #hud-wave,#stage.paused #hud-hp,#stage.paused>#ammo-readout,#stage.paused #abilities,#stage.paused #boss,#stage.paused #combo,#stage.paused #streak,#stage.paused #toast,
+#stage.over #hud-wave,#stage.over #hud-hp,#stage.over>#ammo-readout,#stage.over #boss,#stage.over #combo,#stage.over #toast,#stage.over .utilities{display:none!important}
+#stage.paused #overlay,#stage.over #overlay{inset:0;background:radial-gradient(ellipse at center,#0b0f1cd9 0%,#070a12f2 75%);backdrop-filter:blur(2px)}
+#stage.paused #headline,#stage.over #headline{font-size:clamp(44px,7vw,96px)}
+@media(max-width:800px){#abilities .ab span{display:none}#hud-wave,#hud-hp{width:120px}.playing .utilities button{height:22px}}
+#stage.paused #intro-hint,#stage.over #intro-hint{justify-content:center;text-align:center}#stage.paused .run-actions,#stage.over .run-actions{justify-content:center}#stage.over .run-stats{margin-left:auto;margin-right:auto}

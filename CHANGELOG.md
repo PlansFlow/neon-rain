@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 — Focus HUD, no music (2026-12-27)
+- **The game is the focus.** The combat HUD is now small, translucent panels on the edges: wave top-left, HP / dash / jet bottom-left, ammo bottom-right, abilities a slim column of key tiles on the right (state on hover / under the key), and score with quiet buttons top-right (full opacity on hover). The middle of the screen is street only.
+- Removed the duplicate wave / HP strip and objective line that showed during pause. The weapon locker no longer covers the pause and game-over screens.
+- **Pause and game over hide the combat HUD.** A clean centered card over a blurred street.
+- Smaller boss bar and toasts.
+- **Music removed** at the player's request. Effects and the rain ambience stay. The music slider is gone, and an old saved music setting is ignored.
+
 ## 1.1.0 — QA-ready build (2026-12-27)
 
 ### Added
@@ -8,7 +15,7 @@
 - **Run summary** on game over: wave, score, kills, time, weapons, difficulty, plus a NEW PERSONAL BEST banner. **MAIN MENU** on the pause and game-over screens.
 - **Loading state.** PLAY shows asset-loading progress and stays disabled until the game is ready.
 - **First-run hints**, shown once each when they become relevant: weapon affordable, low HP, breather, jetpack, checkpoint.
-- **Music and ambience**, all synthesized and with no audio files: adaptive music whose layers follow the action (calm in menus and breathers, full in boss fights, ducked while paused), a rain bed, and a brighter "dawn" mood for the ending. New sounds for death, UI, checkpoint and cash.
+- **Ambience**: a synthesized rain bed that stops at the ending. New sounds for death, UI, checkpoint and cash. (Adaptive music shipped here and was removed in 1.2.0.)
 - **QA panel** at `?qa=1`: FPS and worst frame, object counts, heap size, wave jump, cash, all weapons, kill all, god mode, +150 enemies stress test, instant death, save corruption test. QA sessions never record a best score.
 - **Forgiving jumps.** A jump press up to 0.12 s before landing still jumps (jump buffer), and so does one up to 0.08 s after leaving the ground (coyote time).
 

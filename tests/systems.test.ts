@@ -19,11 +19,11 @@ test('save: missing, corrupt or wrong-typed data falls back to defaults without 
   for (const raw of [null, '', '{', 'null', '[]', '42', '{"settings":"x","stats":[1],"seen":{},"best":"lots"}', '{"settings":{"master":9,"music":-3,"sfx":NaN}}']) {
     const d = parseSave(raw, null, shape);
     assert.equal(d.version, 1); assert.equal(d.best, 0); assert.equal(d.checkpoint, null);
-    assert.ok(d.settings.master >= 0 && d.settings.master <= 1 && d.settings.music >= 0 && d.settings.music <= 1);
+    assert.ok(d.settings.master >= 0 && d.settings.master <= 1 && d.settings.sfx >= 0 && d.settings.sfx <= 1);
     assert.equal(d.settings.difficulty, 'normal'); assert.deepEqual(d.seen, []);
   }
-  const clamped = parseSave('{"settings":{"master":9,"music":-3,"difficulty":"impossible","shake":"yes"}}', null, shape);
-  assert.equal(clamped.settings.master, 1); assert.equal(clamped.settings.music, 0); assert.equal(clamped.settings.difficulty, 'normal'); assert.equal(typeof clamped.settings.shake, 'boolean');
+  const clamped = parseSave('{"settings":{"master":9,"sfx":-3,"difficulty":"impossible","shake":"yes"}}', null, shape);
+  assert.equal(clamped.settings.master, 1); assert.equal(clamped.settings.sfx, 0); assert.equal(clamped.settings.difficulty, 'normal'); assert.equal(typeof clamped.settings.shake, 'boolean');
 });
 
 test('save: the pre-1.0 best score is migrated and the old key retired only after a successful write', () => {
