@@ -54,6 +54,14 @@ export class ShopUI {
   /** Redraw everything; keeps the scroll position of the item list. */
   render() {
     const keep = this.root.querySelector<HTMLElement>('.sx-main')?.scrollTop ?? 0;
+    // remember what had focus so a purchase or tab change doesn't drop keyboard focus out of the dialog
+    const had = this.root.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
+    const focusKey = had ? [had.dataset.act, had.dataset.i, had.dataset.tab, had.dataset.weapon].join('|') : '';
+    queueMicrotask(() => {
+      if (!focusKey || this.root.contains(document.activeElement)) return;
+      const match = [...this.root.querySelectorAll<HTMLElement>('[data-act],[tabindex]')].find(el => [el.dataset.act, el.dataset.i, el.dataset.tab, el.dataset.weapon].join('|') === focusKey);
+      (match ?? this.root.querySelector<HTMLElement>('[data-act=close]'))?.focus({ preventScroll: true });
+    });
     const sim = this.sim;
     const dps = WEAPONS.reduce((a, w, i) => a + (sim.active[i] ? modDps(w) : 0), 0);
     this.root.innerHTML = `<div class="sx">
@@ -124,13 +132,13 @@ export class ShopUI {
     const useText = m.use === 'gun' ? 'ROCKET MODS' : m.use === 'plane' ? 'AIRSTRIKE' : 'ROCKETS + JET';
     const chips = `<span class="sx-st">DMG ×${m.dmg} · BLAST ×${m.radius}${m.homing ? ' · HOMING' : ''}${m.pierce ? ' · PIERCE' : ''}${m.slow ? ' · FREEZE' : ''}${m.salvo ? ` · ${m.salvo} BOMBS` : ''}</span>`;
     const equip = own ? `<span class="sx-equip">${m.use !== 'plane' ? `<button data-act="equip-gun" data-i="${i}" class="${sim.gunAmmo === i ? 'on' : ''}">${sim.gunAmmo === i ? '✓ ON GUN' : 'EQUIP ON GUN'}</button>` : ''}${m.use !== 'gun' ? `<button data-act="equip-jet" data-i="${i}" class="${sim.payload === i ? 'on' : ''}">${sim.payload === i ? '✓ ON JET' : 'LOAD ON JET'}</button>` : ''}</span>` : '';
-    return `<div role="group" class="sx-card sx-missile t${tier} ${own ? 'own on' : can ? 'can' : 'cant'}${this.just('missile' + i)}" style="--c:${hex(m.color)}" ${own ? '' : `role="button" tabindex="0" data-act="buy-missile" data-i="${i}"`}>
+    return `<div ${own ? 'role="group"' : ''} class="sx-card sx-missile t${tier} ${own ? 'own on' : can ? 'can' : 'cant'}${this.just('missile' + i)}" style="--c:${hex(m.color)}" ${own ? '' : `role="button" tabindex="0" data-act="buy-missile" data-i="${i}"`}>
       <span class="sx-tier">${useText}</span><span class="sx-art wide"><img src="${missileUrl(m.img)}" alt="" loading="lazy"/></span><b>${m.name}</b><em>${m.tag}</em>${chips}
       ${own ? '<span class="sx-pr own">OWNED</span>' + equip : this.priceTag(false, can, m.price, '')}</div>`;
   }
 
   private ammo() {
-    return `<div class="supply-row"><button data-act="buy-ammo" ${this.sim.cash<8||this.sim.ammo[this.sim.primary]>=150?'disabled':''}><b>AMMO SUPPLY</b><span>+60 rounds · $8</span></button><button data-act="buy-heal" ${this.sim.cash<this.sim.healPrice||this.sim.healCd>0||this.sim.player.hp>=100?'disabled':''}><b>FIELD MEDIC</b><span>+35 HP · ${money(this.sim.healPrice)}${this.sim.healCd > 0 ? ` · READY IN ${Math.ceil(this.sim.healCd)}s` : ' · price rises every wave'}</span></button></div><p class="sx-note">Gun missiles upgrade the rocket mods (Boomstick, Seeker Swarm, Doomsday). Jet missiles become the payload of your airstrike. Some fit both.</p>
+    return `<div class="supply-row"><button data-act="buy-ammo" ${this.sim.energyWeapon||this.sim.cash<8||this.sim.ammo[this.sim.primary]>=150?'disabled':''}><b>AMMO SUPPLY</b><span>${this.sim.energyWeapon?'HEAT WEAPON · NO AMMO NEEDED':'+60 rounds · $8'}</span></button><button data-act="buy-heal" ${this.sim.cash<this.sim.healPrice||this.sim.healCd>0||this.sim.player.hp>=100?'disabled':''}><b>FIELD MEDIC</b><span>+35 HP · ${money(this.sim.healPrice)}${this.sim.healCd > 0 ? ` · READY IN ${Math.ceil(this.sim.healCd)}s` : ' · price rises every wave'}</span></button></div><p class="sx-note">Gun missiles upgrade the rocket mods (Boomstick, Seeker Swarm, Doomsday). Jet missiles become the payload of your airstrike. Some fit both.</p>
       <h3 class="sx-h">ROCKET AMMO <small>FOR THE GUN</small></h3><div class="sx-grid wide">${MISSILES.map((m, i) => ({ m, i })).filter(({ m }) => m.use !== 'plane').map(({ m, i }) => this.missileCard(m, i)).join('')}</div>
       <h3 class="sx-h">JET PAYLOAD <small>FOR THE AIRSTRIKE</small></h3><div class="sx-grid wide">${MISSILES.map((m, i) => ({ m, i })).filter(({ m }) => m.use === 'plane').map(({ m, i }) => this.missileCard(m, i)).join('')}</div>`;
   }

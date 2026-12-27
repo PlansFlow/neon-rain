@@ -61,11 +61,23 @@ export class StreetScene extends Phaser.Scene {
   private shreds: { x: number; y: number; vx: number; vy: number; r: number; vr: number; life: number }[] = []; private bagPool!: Pool;
   private poofs: { x: number; y: number; t: number }[] = []; private wheelSpin = new Map<number, { x: number; a: number }>();
   private missileReq: MissileReq[] = []; private heroPose = { x: 0, y: 0, angle: 0, show: false };
-  private reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /** Player comfort options (Settings). Shake and flashes default to off under prefers-reduced-motion. */
+  opts = { shake: true, flashes: true, damageNumbers: true };
+  /** Auto-aim only on touch-only devices: an iPad or Surface with a mouse keeps mouse aim. */
+  private touchOnlyQuery = window.matchMedia('(hover: none) and (pointer: coarse)'); private touchOnly = this.touchOnlyQuery.matches;
+  /** Asset loading progress 0..1, then ready. */
+  onLoad: (progress: number) => void = () => {};
+  /** A new run starts with a clean screen: no leftover explosions, numbers, queued abilities, and full rain. */
+  resetFx() {
+    this.particles = []; this.rings = []; this.arcs = []; this.explosions = []; this.shreds = []; this.poofs = []; this.pending = [];
+    this.wheelSpin.clear(); this.rainAmt = 1; if (this.arena) this.arena.warmth = 0; this.dmg?.clear(); this.cameras?.main?.resetFX();
+  }
+  private shake(ms: number, intensity: number) { if (this.opts.shake) this.cameras.main.shake(ms, intensity); }
+  private flash(ms: number, r: number, g: number, b: number) { if (this.opts.flashes) this.cameras.main.flash(ms, r, g, b); }
 
   constructor(sim: Simulation, sound: Sound) { super('street'); this.sim = sim; this.soundFX = sound; }
 
-  preload() { this.load.image('medkit','assets/fx/medkit.png');for(let v=0;v<2;v++)for(let i=0;i<10;i++)this.load.image(`blast-${v}-${i}`,`assets/fx/explosion-${v}-${i}.png`);for (const [key, url] of TEXTURES) this.load.image(key, url); }
+  preload() { this.load.on('progress', (v: number) => this.onLoad(Math.min(.99, v))); this.load.image('medkit','assets/fx/medkit.png');for(let v=0;v<2;v++)for(let i=0;i<10;i++)this.load.image(`blast-${v}-${i}`,`assets/fx/explosion-${v}-${i}.png`);for (const [key, url] of TEXTURES) this.load.image(key, url); }
 
   create() {
     const env = environment(this);
@@ -87,7 +99,8 @@ export class StreetScene extends Phaser.Scene {
     this.game.events.on('blur', () => {
       if (this.sim.mode === 'playing') { this.sim.mode = 'paused'; this.touch = { left: false, right: false, jump: false, dash: false, shoot: false, plane: false, grenade: false, missile: false }; this.held.clear(); this.onHud(); }
     });
-    this.onHud();
+    this.touchOnlyQuery.addEventListener?.('change', e => { this.touchOnly = e.matches; });
+    this.onHud(); this.onLoad(1);
   }
 
   /** Keep the street's baseline pinned on screen while the camera pulls back around it. */
@@ -109,7 +122,7 @@ export class StreetScene extends Phaser.Scene {
     const world = this.toWorld(pointer.x, pointer.y, z);
     let aimX = world.x, aimY = world.y;
     if (!pointer.isDown && pointer.x === 0) { aimX = p.x + 300; aimY = p.y - 32; }
-    const isTouch = window.matchMedia('(pointer: coarse)').matches;
+    const isTouch = this.touchOnly;
     if (isTouch) {
       let best: Enemy | undefined, bd = 1e9;
       for (const e of sim.enemies) { const d = Math.abs(e.x - p.x); if (d < bd) { bd = d; best = e; } }
@@ -183,36 +196,36 @@ export class StreetScene extends Phaser.Scene {
         case 'pickup': this.floatText(e.x,e.y,e.value===30?'+30 HP':'+45 AMMO');this.soundFX.play('unlock');break;
         case 'hit':
           if (this.particles.length < 350) this.burst(e.x, e.y, e.crit ? 0xff3b4f : e.color, e.crit ? 4 : 2, 100);
-          this.dmg.add(e.id ?? 0, e.x, e.y, e.value ?? 0, !!e.crit, sim.zoom);
+          if (this.opts.damageNumbers) this.dmg.add(e.id ?? 0, e.x, e.y, e.value ?? 0, !!e.crit, sim.zoom);
           if (e.crit) this.soundFX.play('crit');
           break;
         case 'hurt':
           this.soundFX.play('hurt');
-          if (!this.reduced) this.cameras.main.shake(110, .002);
+          this.shake(110, .002);
           this.burst(e.x, e.y, e.color, 14, 150);
           break;
         case 'dash': this.burst(e.x, e.y, e.color, 16, 90); break;
         case 'plane': this.soundFX.play('plane'); this.onToast('AIRSTRIKE INBOUND', 'CLEAR THE STREET', 'unlock'); break;
         case 'truck':
           if (e.value === 0 || e.value === 2) { this.soundFX.play('alien'); this.onToast(e.value === 2 ? 'THE COLLECTOR' : 'GARBAGE TRUCK', e.value === 2 ? 'FINAL BOSS · TAKE OUT THE TRASH' : 'SUPER-BOSS · DODGE THE BAGS', 'final'); }
-          else if (e.value === 1) { this.soundFX.play('spit'); if (!this.reduced) this.cameras.main.shake(260, .003); }
-          else { this.burst(e.x, e.y, 0xffb35a, 40, 420); if (!this.reduced) this.cameras.main.shake(500, .008); this.onToast('TRUCK DOWN', '', 'unlock'); }
+          else if (e.value === 1) { this.soundFX.play('spit'); this.shake(260, .003); }
+          else { this.burst(e.x, e.y, 0xffb35a, 40, 420); this.shake(500, .008); this.onToast('TRUCK DOWN', '', 'unlock'); }
           break;
         case 'bag':
           if (e.value === 1) { this.poofs.push({ x: e.x, y: e.y, t: 0 }); this.burst(e.x, e.y, 0x7d8a6a, 10, 160); this.soundFX.play('hurt'); }
           else this.soundFX.play('spit');
           break;
         case 'overdrive': this.soundFX.play('unlock'); this.onToast('OVERDRIVE', '40 KILLS UNTOUCHED · +40% FIRE RATE · +50% DAMAGE', 'legend'); this.rings.push({ x: e.x, y: e.y, r: 260, life: .6, max: .6, color: e.color }); break;
-        case 'useall': this.soundFX.play('plane'); this.onToast('USE ALL', 'EVERY WEAPON. AT ONCE.', 'legend'); this.rings.push({ x: e.x, y: e.y, r: 600, life: .9, max: .9, color: e.color }); if (!this.reduced) this.cameras.main.flash(250, 255, 211, 106); break;
+        case 'useall': this.soundFX.play('plane'); this.onToast('USE ALL', 'EVERY WEAPON. AT ONCE.', 'legend'); this.rings.push({ x: e.x, y: e.y, r: 600, life: .9, max: .9, color: e.color }); this.flash(250, 255, 211, 106); break;
         case 'boss':
           if (e.value === 0) { this.soundFX.play('alien'); this.onToast('THE APPLICATION', 'FINAL BOSS · WAVE 50', 'final'); }
-          else if (e.value === 9) { this.soundFX.play('boom', 0, 1, 400); if (!this.reduced) { this.cameras.main.flash(260, 255, 240, 230); this.cameras.main.shake(700, .009); } this.paperBurst(e.x, e.y, 60, 620); }
-          else { this.soundFX.play('wave'); this.onToast(e.value === 2 ? 'PHASE 2 · OVERTIME' : 'PHASE 3 · FINAL ROUND', e.value === 2 ? 'IT THROWS FASTER. PAPER FROM ABOVE.' : 'IT CHARGES. KEEP MOVING.', 'final'); this.paperBurst(e.x, e.y, 22, 360); if (!this.reduced) this.cameras.main.shake(260, .004); }
+          else if (e.value === 9) { this.soundFX.play('boom', 0, 1, 400); { this.flash(260, 255, 240, 230); this.shake(700, .009); } this.paperBurst(e.x, e.y, 60, 620); }
+          else { this.soundFX.play('wave'); this.onToast(e.value === 2 ? 'PHASE 2 · OVERTIME' : 'PHASE 3 · FINAL ROUND', e.value === 2 ? 'IT THROWS FASTER. PAPER FROM ABOVE.' : 'IT CHARGES. KEEP MOVING.', 'final'); this.paperBurst(e.x, e.y, 22, 360); this.shake(260, .004); }
           break;
         case 'paper': this.soundFX.play(e.value === 1 ? 'paper' : 'spit'); break;
         case 'tear':
           this.paperBurst(e.x, e.y, e.value === 1 ? 10 : 5, e.value === 1 ? 260 : 160);
-          if (e.value === 1) { this.soundFX.play('hurt'); if (!this.reduced) this.cameras.main.shake(120, .003); } else this.soundFX.play('tear');
+          if (e.value === 1) { this.soundFX.play('hurt'); this.shake(120, .003); } else this.soundFX.play('tear');
           break;
         case 'stomp': this.rings.push({ x: e.x, y: e.y - 10, r: 190, life: .4, max: .4, color: e.color }); this.soundFX.play('boom', 0, 1, 170); break;
         case 'alien':
@@ -227,7 +240,7 @@ export class StreetScene extends Phaser.Scene {
           this.rings.push({ x: e.x, y: e.y, r, life: .35, max: .35, color: e.color });
           this.burst(e.x, e.y, e.color, Math.min(34, 8 + r / 10), 120 + r);
           this.soundFX.play('boom', 0, 1, r);
-          if (!this.reduced && r >= 120) this.cameras.main.shake(130, Math.min(.007, r / 60000));
+          if (r >= 120) this.shake(130, Math.min(.007, r / 60000));
           break;
         }
         case 'arc': this.arcs.push({ pts: this.bolt(e.x, e.y, e.x2!, e.y2!), life: .13, color: e.color }); this.soundFX.play('arc'); break;

@@ -51,6 +51,9 @@ export class DamageNumbers {
     this.live.push({ text, id, crit, sum: dmg, age: 0, x, y, jitter: (Math.random() - .5) * 22, size: 16, dirty: true, shown: '', k, drawn: -1 });
   }
 
+  /** Hide every live number (new run). */
+  clear() { for (const n of this.live) { n.text.setVisible(false); this.pool.push(n.text); } this.live = []; }
+
   update(dt: number) {
     this.created = 0; this.clock += dt;
     for (const n of this.live) {

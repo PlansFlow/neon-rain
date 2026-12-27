@@ -51,6 +51,13 @@ export interface GameEvent {
   x: number; y: number; color: number; value?: number; cash?: number; weapon?: number; crit?: boolean; id?: number; x2?: number; y2?: number;
 }
 
+/** The part of a run a checkpoint keeps (see storage.ts for validation). */
+export interface RunSnapshot {
+  wave: number; kills: number; score: number; cash: number; hp: number;
+  owned: boolean[]; selected: number; ammo: number[]; missilesOwned: boolean[]; gunAmmo: number; payload: number;
+  planeOwned: boolean; petsOwned: boolean[]; useAllOwned: boolean;
+}
+
 const BOSSES = new Set(['titan', 'alien', 'truck', 'applicant']);
 
 export class Simulation {
@@ -68,7 +75,7 @@ export class Simulation {
   dropTimer=9;
   get energyWeapon(){return WEAPONS[this.primary].shape==='beam';}
   get ammoCapacity(){return 150;}
-  buyAmmo(){if(this.ammo[this.primary]>=150||!this.spend(8))return false;this.ammo[this.primary]=Math.min(150,this.ammo[this.primary]+60);return true;}
+  buyAmmo(){if(this.energyWeapon||this.ammo[this.primary]>=150||!this.spend(8))return false;this.ammo[this.primary]=Math.min(150,this.ammo[this.primary]+60);return true;}
   /** Field medic: price grows every wave and it has a cooldown, so you can't simply buy your way through. */
   get healPrice() { return 25 + 20 * (this.wave - 1); }
   buyHeal(){if(this.player.hp>=100||this.healCd>0||!this.spend(this.healPrice))return false;this.player.hp=Math.min(100,this.player.hp+35);this.healCd=12;return true;}
@@ -114,10 +121,55 @@ export class Simulation {
   private planeHeld = false; private useAllHeld = false; private grenadeHeld = false; private missileHeld = false; private orbitAngle = 0; private grid: Enemy[][] = [];
   private lastInput: Input = { move: 0, jump: false, dash: false, shoot: false, aimX: 1200, aimY: 600 };
 
+  /** Difficulty multipliers (enemy health, damage taken). Chosen in Settings; survives restarts. */
+  difficulty = { hp: 1, dmg: 1 };
+  /** QA only: the hero takes no damage. */
+  god = false;
+  /** Called at the start of every wave (2..final) with a snapshot to resume from. Survives restarts. */
+  onWaveStart?: (snapshot: RunSnapshot) => void;
+  private jumpBuffer = 0; private coyote = 0;
+
   constructor(private random: () => number = Math.random) {}
 
   start() { this.mode = 'playing'; this.camX = this.camTarget(); this.spawnEnemy(1100, 'runner'); }
-  restart() { const rng = this.random; Object.assign(this, new Simulation(rng)); this.start(); }
+  /** Brand-new run. Settings-like fields (difficulty, QA flags, the checkpoint hook) carry over. */
+  restart() { this.reset(); this.start(); }
+  /** Back to the title screen with a clean slate. */
+  reset() {
+    const keep = { random: this.random, difficulty: this.difficulty, god: this.god, onWaveStart: this.onWaveStart };
+    Object.assign(this, new Simulation(keep.random)); Object.assign(this, keep);
+  }
+
+  /** After the ending: straight into wave 51 (endless) with a breather, instead of finishing wave 50's quota first. */
+  enterEndless() {
+    this.endless = true; this.hired = true; this.finale = false; this.ally.x = this.player.x - 110;
+    const start = waveInfo(this.kills); this.kills += start.quota - start.into;
+    this.wave = waveInfo(this.kills).wave; this.lull = breather(this.wave); this.surgeLeft = 0; this.bossesDue = this.wave; this.mode = 'playing';
+  }
+  /** What a checkpoint needs to rebuild the run at the start of the current wave. */
+  snapshot(): RunSnapshot {
+    return {
+      wave: this.wave, kills: this.kills, score: this.score, cash: this.cash, hp: this.player.hp,
+      owned: [...this.owned], selected: this.primary, ammo: [...this.ammo], missilesOwned: [...this.missilesOwned],
+      gunAmmo: this.gunAmmo, payload: this.payload, planeOwned: this.planeOwned, petsOwned: [...this.petsOwned], useAllOwned: this.useAllOwned,
+    };
+  }
+  /**
+   * Starts a run at the beginning of a saved wave: purchases, cash and score as they were, the breather before the
+   * wave, and its bosses on schedule (the final wave goes straight into the finale). HP is at least 50 so a checkpoint
+   * saved at 3 HP is not a dead end.
+   */
+  restore(s: RunSnapshot) {
+    this.restart(); this.enemies = []; this.pending = [];
+    this.kills = s.kills; this.wave = s.wave; this.score = s.score; this.cash = s.cash; this.player.hp = Math.max(50, Math.min(100, s.hp));
+    this.owned = [...s.owned]; this.ammo = [...s.ammo]; this.missilesOwned = [...s.missilesOwned]; this.gunAmmo = s.gunAmmo; this.payload = s.payload;
+    this.planeOwned = s.planeOwned; this.useAllOwned = s.useAllOwned; this.petsOwned = PETS.map(() => false); this.pets = [];
+    s.petsOwned.forEach((o, i) => { if (o) { this.petsOwned[i] = true; this.pets.push({ id: i, x: this.player.x - 80 - i * 30, y: WORLD.ground, vy: 0, dir: 1, cd: 0, t: 0, st: 0, hit: new Set(), bite: 0, anim: 0 }); } });
+    this.select(this.owned[s.selected] ? s.selected : 0);
+    this.zoom = zoomFor(this.wave); this.camX = this.camTarget();
+    if (this.wave === FINAL_WAVE) { this.zoom = .82; this.startFinale(); }
+    else { this.lull = breather(this.wave); this.bossesDue = this.wave; }
+  }
 
   get activeCount() { let n = 0; for (let i = 0; i < WEAPONS.length; i++) if (this.active[i]) n++; return n; }
   get ownedCount() { let n = 0; for (const o of this.owned) if (o) n++; return n; }
@@ -143,7 +195,8 @@ export class Simulation {
   }
 
   /** Exactly one weapon equipped; pending bursts from the old gun are cancelled. */
-  select(i:number){if(!this.owned[i])return;this.active=WEAPONS.map((_,n)=>n===i);this.cd[i]=0;this.volleys=[];}
+  /** Each gun keeps its own cooldown (holstered guns keep cooling), so swapping or re-pressing a number key never resets it. */
+  select(i:number){if(!this.owned[i]||(this.active[i]&&this.primary===i))return;this.active=WEAPONS.map((_,n)=>n===i);this.volleys=[];}
   enableAll(){this.select(this.primary);}
 
   // ── Missiles, airstrike, companions ──────────────────────────────
@@ -240,7 +293,7 @@ export class Simulation {
 
   spawnEnemy(x?: number, kind: EnemyKind = this.pickKind()): Enemy {
     const d = ENEMIES[kind];
-    const hp = Math.round(d.hp * hpMultiplier(this.wave) * (1 + .25 * this.pressure));
+    const hp = Math.round(d.hp * hpMultiplier(this.wave) * (1 + .25 * this.pressure) * this.difficulty.hp);
     const edge = this.viewHalf + 70;
     // They only ever come from the right, and never spawn close enough to be unfair.
     const spawnX = Math.max(this.camX, this.player.x) + edge;
@@ -314,7 +367,10 @@ export class Simulation {
     const p = this.player;
     p.invulnerable = Math.max(0, p.invulnerable - dt); p.dashCooldown = Math.max(0, p.dashCooldown - dt); p.dash = Math.max(0, p.dash - dt);
     p.facing = input.aimX >= p.x ? 1 : -1;
-    if (input.jump && !this.jumped && p.y >= WORLD.ground) p.vy = -590;
+    // forgiving jump: a press up to 0.12 s before landing still jumps (buffer), as does one just after leaving the ground
+    if (input.jump && !this.jumped) this.jumpBuffer = .12; else this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
+    this.coyote = p.y >= WORLD.ground ? .08 : Math.max(0, this.coyote - dt);
+    if (this.jumpBuffer > 0 && this.coyote > 0 && p.vy >= 0) { p.vy = -590; this.jumpBuffer = 0; this.coyote = 0; }
     this.jumped = input.jump;
     if (input.dash && !this.dashed && p.dashCooldown <= 0) {
       p.dash = .18; p.invulnerable = .28; p.dashCooldown = 1.15; p.vx = (input.move || p.facing) * 850;
@@ -342,8 +398,8 @@ export class Simulation {
 
   hurtPlayer(dmg: number, invuln = .75): boolean {
     const p = this.player;
-    if (p.invulnerable > 0 || this.mode !== 'playing') return false;
-    p.hp = Math.max(0, p.hp - dmg); p.invulnerable = invuln; this.combo = 0; this.streak = 0;
+    if (p.invulnerable > 0 || this.mode !== 'playing' || this.god) return false;
+    p.hp = Math.max(0, Math.round(p.hp - dmg * this.difficulty.dmg)); p.invulnerable = invuln; this.combo = 0; this.streak = 0;
     this.events.push({ type: 'hurt', x: p.x, y: p.y - 30, color: 0xff5f82 });
     if (p.hp <= 0) this.mode = 'over';
     return true;
@@ -354,7 +410,7 @@ export class Simulation {
     for (let i = 0; i < WEAPONS.length; i++) {
       const w = WEAPONS[i];
       const all = this.useAll > 0 && this.owned[i];
-      if (!all && (i!==this.primary || !this.active[i])) continue;
+      if (!all && (i!==this.primary || !this.active[i])) { if (this.cd[i] > 0) this.cd[i] = Math.max(0, this.cd[i] - dt); continue; }
       if (w.rate <= 0) continue;
       this.cd[i] -= dt * (this.overdrive > 0 ? 1.4 : 1);
       if (all) { if (this.cd[i] <= 0) { this.fire(i, input); this.cd[i] = 1 / w.rate; } continue; }
@@ -889,7 +945,7 @@ export class Simulation {
     for (const e of this.enemies) if (e.kind !== 'applicant') { e.hp = 0; this.events.push({ type: 'tear', x: e.x, y: e.y - 30, color: 0xcfd8e3 }); }
     this.bags = []; this.enemyShots = [];
     const best = Math.max(...WEAPONS.map((w, i) => this.owned[i] ? modDps(w) : 0));
-    const hp = Math.max(FINAL_BOSS.minHp, Math.round(best * FINAL_BOSS.fightSeconds * (1 + this.pets.length * .08)));
+    const hp = Math.round(Math.max(FINAL_BOSS.minHp, best * FINAL_BOSS.fightSeconds * (1 + this.pets.length * .08)) * this.difficulty.hp);
     const e = this.spawnEnemy(undefined, 'applicant');
     e.hp = e.maxHp = hp; e.lane = 0; e.y = WORLD.ground; e.x = Math.max(this.camX, this.player.x) + this.viewHalf + 160;
     e.st = 0; e.t2 = 0; e.t3 = 1; e.timer = 0;
@@ -986,7 +1042,8 @@ export class Simulation {
     const wave = waveInfo(this.kills).wave;
     if (wave === this.wave) return;
     this.wave = wave; this.cash+=25+wave*5; this.lull = breather(wave); this.surgeLeft = 0;this.ammo[this.primary]=Math.min(150,this.ammo[this.primary]+30);
-    this.events.push({ type: 'wave', x: 720, y: 300, color: 0xff86b8, value: wave });
+    this.events.push({ type: 'wave', x: 720, y: 300, color: 0xff86b8, value: wave, cash: 25 + wave * 5 });
+    if (!this.endless && wave <= FINAL_WAVE) this.onWaveStart?.(this.snapshot());
     if (wave === FINAL_WAVE && !this.endless) { this.lull = 0; this.startFinale(); return; }
     // bosses wait for the breather to end, so the pause between waves is a real pause
     this.bossesDue = wave;

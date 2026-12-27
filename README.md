@@ -55,3 +55,8 @@ npm run dev
 - `src/game/audio.ts`: synthesized audio with a compressor and voice limits
 - `src/ui/shop.ts`: the Armory UI and hero showcase; `src/main.ts`, `src/ui/style.css`: HUD, mod belt, toasts
 - `public/assets/`: optimized game art (guns, missiles, pets, jet, alien carrier)
+
+## Settings, saves and QA
+- **Settings** (home, pause, header, `O`): volumes, difficulty (Casual / Normal / Hardcore), screen shake, flashes, damage numbers.
+- **Checkpoints**: every wave start is saved. CONTINUE on the home screen, RETRY WAVE on game over.
+- **Testers**: open the game with `?qa=1` for the QA panel. See QA_CHECKLIST.md, QA_REPORT.md, KNOWN_ISSUES.md, BUILD_INSTRUCTIONS.md.

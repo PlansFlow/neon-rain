@@ -6,10 +6,15 @@ import { MISSILES, PLANE } from './game/missiles';
 import { ShopUI } from './ui/shop';
 import { ENEMIES, FINAL_WAVE } from './game/enemies';
 import { Sound } from './game/audio';
+import { PETS } from './game/pets';
+import { DIFFICULTY, Store, type Difficulty, type Settings } from './game/storage';
+import { installQA } from './ui/qa';
 import { StreetScene } from './phaser/StreetScene';
 import './ui/style.css';
 
 const sim = new Simulation(), audio = new Sound(), scene = new StreetScene(sim, audio);
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const store = new Store({ weapons: WEAPONS.length, missiles: MISSILES.length, pets: PETS.length, finalWave: FINAL_WAVE }, undefined, reducedMotion);
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
 
@@ -18,7 +23,7 @@ $('weapons').innerHTML = WEAPONS.map((w, i) =>
   `<button class="gun locked${i >= BONUS_FROM ? ' legend' : ''}" data-weapon="${i}" style="--c:${hex(w.color)}"><i class="sw"></i><span class="gn">${String(i + 1).padStart(2, '0')}</span><span class="nm"></span></button>`).join('');
 const tiles = [...document.querySelectorAll<HTMLButtonElement>('.gun')];
 
-let best = 0; try { best = Number(localStorage.getItem('neon-rain-best')) || 0; } catch { /* storage may be blocked */ }
+let best = store.data.best, bestAtRunStart = best;
 let lastMode = '', lastSig = '';
 const format = (n: number) => String(n).padStart(6, '0');
 
@@ -33,7 +38,7 @@ function renderTiles() {
 
 function hud() {
   $('score').textContent = format(sim.score);
-  if (sim.score > best) { best = sim.score; try { localStorage.setItem('neon-rain-best', String(best)); } catch { /* ignore */ } }
+  if (sim.score > best && !qa) { best = store.data.best = sim.score; store.commit(); }
   $('best').textContent = 'BEST ' + format(best);
 
   const wp = sim.waveProgress, endless = sim.wave > FINAL_WAVE;
@@ -91,7 +96,7 @@ function hud() {
   $('ammo-bar').style.width=(sim.energyWeapon?heat:ammo/150*100)+'%';
   $('ammo-readout').classList.toggle('low',sim.energyWeapon?sim.overheated[sim.primary]:ammo<15);
   $('equipped-name').textContent=w.name;
-  $('objective').textContent='ELIMINATE '+Math.max(0,wp.quota-wp.into)+' HOSTILES TO ADVANCE';
+  $('objective').textContent=sim.finale?'DEFEAT THE APPLICATION':'ELIMINATE '+Math.max(0,wp.quota-wp.into)+' HOSTILES TO ADVANCE';
   const sig = sim.owned.map(Number).join('') + ':' + sim.active.map(Number).join('');
   if (sig !== lastSig) {
     lastSig = sig; renderTiles();
@@ -105,8 +110,18 @@ function hud() {
     $('shop-btn').classList.toggle('afford', sim.cash >= next.price);
   } else { $('next-label').textContent = 'ARSENAL COMPLETE'; $('next-fill').style.width = '100%'; $('shop-btn').classList.remove('afford'); }
 
+  audio.setPaused(sim.mode === 'paused' || shopOpen || settingsOpen);
+  audio.setIntensity(sim.mode !== 'playing' ? .12 : bosses.length ? 1 : sim.lull > 0 ? .3 : Math.min(.85, .5 + sim.enemies.length / 150));
+  if (sim.mode === 'playing') onboarding();
   if (lastMode !== sim.mode) {
+    const prev = lastMode;
     lastMode = sim.mode; $('stage').className = sim.mode;
+    if (sim.mode === 'over' && prev && prev !== 'over') endRun(false);
+    if (sim.mode === 'won' && prev && prev !== 'won') endRun(true);
+    if (sim.mode === 'ready') renderHome();
+    $('to-menu').classList.toggle('hidden', sim.mode !== 'paused' && sim.mode !== 'over');
+    $('run-stats').classList.toggle('hidden', sim.mode !== 'over');
+    $('retry-wave').classList.toggle('hidden', !(sim.mode === 'over' && store.data.checkpoint));
     $('overlay').classList.toggle('hidden', sim.mode === 'playing' || sim.mode === 'won' || shopOpen);
     $('pause').textContent = sim.mode === 'paused' ? '▶' : 'Ⅱ'; $('pause').setAttribute('aria-label', sim.mode === 'paused' ? 'Resume game' : 'Pause game');
     if (sim.mode === 'paused') {
@@ -114,8 +129,12 @@ function hud() {
       $('start').innerHTML = 'BACK TO IT <span>↵</span>'; $('intro-hint').textContent = 'ESC TO RESUME';
     } else if (sim.mode === 'over') {
       $('overline').textContent = 'ONE MORE RUN?'; $('headline').innerHTML = 'NICE<br/><em>RUN.</em>';
-      $('message').textContent = `${format(sim.score)} POINTS · ${sim.kills} ELIMINATED · WAVE ${sim.wave} · ${sim.ownedCount}/${WEAPONS.length} MODS`;
-      $('start').innerHTML = 'RUN IT BACK <span>↵</span>'; $('intro-hint').textContent = 'ONE WEAPON. YOUR COMPANIONS. ONE MORE RUN.';
+      const newBest = sim.score > bestAtRunStart && sim.score > 0;
+      $('overline').textContent = newBest ? 'NEW PERSONAL BEST' : 'ONE MORE RUN?';
+      $('message').textContent = newBest ? `${format(sim.score)} POINTS. THE STREET REMEMBERS.` : `BEST ${format(best)} · ${format(Math.max(0, best - sim.score))} TO BEAT IT`;
+      const cp = store.data.checkpoint; if (cp) $('retry-wave').querySelector('b')!.textContent = String(cp.wave).padStart(2, '0');
+      $('run-stats').innerHTML = runStats();
+      $('start').innerHTML = 'NEW RUN <span>↵</span>'; $('intro-hint').textContent = store.data.checkpoint ? 'RETRY WAVE KEEPS YOUR WEAPONS, CASH AND SCORE FROM THE START OF THAT WAVE.' : 'ONE WEAPON. YOUR COMPANIONS. ONE MORE RUN.';
     }
     if (sim.mode === 'won') showEnding(); else $('ending').classList.add('hidden');
   }
@@ -143,7 +162,9 @@ function openShop() {
 }
 function closeShop(resume = true) {
   if (!shopOpen) return;
-  shopOpen = false; shop.classList.add('hidden');$('shop-btn').focus(); shopUI.stopAnimation();
+  shopOpen = false; shop.classList.add('hidden'); shopUI.stopAnimation();
+  // back in combat, nothing keeps focus (a focused button would turn the next Enter / Space into a click)
+  if (resume && resumeAfterShop) (document.activeElement as HTMLElement | null)?.blur?.(); else $('shop-btn').focus();
   if (resume && resumeAfterShop) sim.mode = 'playing';
   lastMode = ''; hud();
 }
@@ -196,21 +217,23 @@ function renderEnding() {
   el.querySelector<HTMLButtonElement>('button')?.focus();
 }
 
+function beginRun() { scene.resetFx(); bestAtRunStart = best; runStart = performance.now(); store.data.stats.runs++; store.commit(); }
 function start() {
   audio.unlock();
-  if (sim.mode === 'ready') { sim.start(); window.setTimeout(() => toast('HOLD SPACE · JETPACK   ·   G · GRENADE', 'F · MISSILE   ·   Q · AIRSTRIKE   ·   E / RIGHT-CLICK · ARMORY', 'unlock'), 1200); } else if (sim.mode === 'over') { closeShop(false); sim.restart(); lastSig = ''; } else if (sim.mode === 'paused') sim.mode = 'playing';
+  if (!loaded) return;
+  if (sim.mode === 'ready') { sim.start(); beginRun(); hintShown = 0; window.setTimeout(() => toast('HOLD SPACE · JETPACK   ·   G · GRENADE', 'F · MISSILE   ·   Q · AIRSTRIKE   ·   E / RIGHT-CLICK · ARMORY', 'unlock'), 1200); } else if (sim.mode === 'over') { closeShop(false); sim.restart(); beginRun(); lastSig = ''; } else if (sim.mode === 'paused') sim.mode = 'playing';
   else if (sim.mode === 'won') { if (endingStep < ENDING.length) { endingStep++; renderEnding(); return; } }
   $('start').blur(); hud();
 }
-function pause() { if (sim.mode === 'playing') sim.mode = 'paused'; else if (sim.mode === 'paused') sim.mode = 'playing'; hud(); }
+function pause() { audio.unlock(); if (sim.mode === 'playing') sim.mode = 'paused'; else if (sim.mode === 'paused') sim.mode = 'playing'; hud(); }
 
 $('start').addEventListener('click', start);
 $('play').addEventListener('click', () => { start(); $('play').blur(); });
 $('ending').addEventListener('click', e => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-end]'); if (!b) return;
   if (b.dataset.end === 'next') { endingStep++; renderEnding(); }
-  else if (b.dataset.end === 'endless') { sim.endless = true; sim.hired = true; sim.finale = false; sim.ally.x = sim.player.x - 110; sim.mode = 'playing'; hud(); toast('ENDLESS', 'YOUR NEW COLLEAGUE FIGHTS AT YOUR SIDE', 'legend'); }
-  else { closeShop(false); sim.restart(); lastSig = ''; hud(); }
+  else if (b.dataset.end === 'endless') { audio.setMood('dawn'); sim.enterEndless(); lastSig = ''; hud(); toast('ENDLESS', 'YOUR NEW COLLEAGUE FIGHTS AT YOUR SIDE', 'legend'); }
+  else { closeShop(false); audio.setMood('night'); sim.restart(); beginRun(); lastSig = ''; hud(); }
 });
 $('shop-btn').addEventListener('click', () => { toggleShop(); $('shop-btn').blur(); });
 $('pause').addEventListener('click', () => { pause(); $('pause').blur(); });
@@ -235,9 +258,9 @@ function syncFullscreen() {
 if (!(document.fullscreenEnabled || fsDoc.webkitFullscreenEnabled)) for (const id of ['fullscreen', 'home-fullscreen']) $(id).hidden = true;
 for (const id of ['fullscreen', 'home-fullscreen']) $(id).addEventListener('click', () => { void toggleFullscreen(); $(id).blur(); });
 document.addEventListener('fullscreenchange', syncFullscreen); document.addEventListener('webkitfullscreenchange', syncFullscreen);
+function syncSoundButton() { $('sound').textContent = audio.enabled ? 'SOUND ON' : 'SOUND OFF'; $('sound').setAttribute('aria-label', audio.enabled ? 'Mute sound' : 'Enable sound'); }
 $('sound').addEventListener('click', () => {
-  audio.unlock(); audio.enabled = !audio.enabled;
-  $('sound').textContent = audio.enabled ? 'SOUND ON' : 'SOUND OFF'; $('sound').setAttribute('aria-label', audio.enabled ? 'Mute sound' : 'Enable sound'); $('sound').blur();
+  audio.unlock(); audio.setEnabled(!audio.enabled); store.data.muted = !audio.enabled; store.commit(); syncSoundButton(); $('sound').blur();
 });
 $('weapons').addEventListener('click', e => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-weapon]');
@@ -247,6 +270,8 @@ $('weapons').addEventListener('click', e => {
 });
 window.addEventListener('keydown', e => {
   if(e.repeat)return;
+  if (settingsOpen) { if (e.key === 'Escape' || e.code === 'KeyO') { e.preventDefault(); closeSettings(); } else if (e.key === 'Tab') trapFocus(e, $('settings')); return; }
+  if (e.code === 'KeyO' && !shopOpen) { openSettings(); return; }
   if(shopOpen&&e.key==='Tab'){const els=[...shop.querySelectorAll<HTMLElement>('button:not(:disabled),[tabindex="0"]')];const first=els[0],last=els.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}return;}
   if(shopOpen&&!['KeyE','KeyB','Escape'].includes(e.code)&&e.key!=='Escape')return;
   // the scene reads held keys itself; here we only explain locked / recharging abilities
@@ -256,7 +281,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyE') { e.preventDefault();toggleShop(); }
   if (e.code === 'KeyB') toggleShop();
   if (e.key === 'Escape') { if (shopOpen) closeShop(); else pause(); }
-  if (e.key === 'Enter' && sim.mode !== 'playing' && !shopOpen) { e.preventDefault(); start(); }
+  if (e.key === 'Enter' && sim.mode !== 'playing' && !shopOpen && !(document.activeElement instanceof HTMLButtonElement && document.activeElement !== $('start'))) { e.preventDefault(); start(); }
   if (e.code === 'KeyM') $('sound').click();
   if (e.code === 'KeyV') void toggleFullscreen();
 });
@@ -268,6 +293,113 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-control
 document.addEventListener('visibilitychange', () => { if (document.hidden && sim.mode === 'playing' && !shopOpen) { sim.mode = 'paused'; hud(); } });
 
 $('stage').appendChild($('ammo-readout'));
+
+// ── Run bookkeeping: checkpoints at every wave start, stats when a run ends ──
+let runStart = 0, loaded = false, qa = false;
+sim.onWaveStart = snap => {
+  store.data.checkpoint = { ...snap, difficulty: store.data.settings.difficulty, savedAt: Date.now() }; store.flush();
+};
+function endRun(won: boolean) {
+  const st = store.data.stats;
+  if (won) { st.wins++; store.data.checkpoint = null; audio.setMood('dawn'); } else { st.deaths++; audio.play('death'); }
+  st.bestWave = Math.max(st.bestWave, sim.wave); st.kills += sim.kills; st.seconds += Math.max(0, (performance.now() - runStart) / 1000);
+  store.flush();
+}
+function runStats() {
+  const secs = Math.max(0, Math.round((performance.now() - runStart) / 1000)), mm = Math.floor(secs / 60), ss = String(secs % 60).padStart(2, '0');
+  const cell = (k: string, v: string) => `<div><b>${v}</b><span>${k}</span></div>`;
+  return cell('WAVE', String(sim.wave).padStart(2, '0')) + cell('SCORE', format(sim.score)) + cell('ELIMINATED', sim.kills.toLocaleString()) + cell('TIME', `${mm}:${ss}`) + cell('WEAPONS', `${sim.ownedCount}/${WEAPONS.length}`) + cell('DIFFICULTY', DIFFICULTY[store.data.settings.difficulty].label);
+}
+function renderHome() {
+  const cp = store.data.checkpoint;
+  $('continue').classList.toggle('hidden', !cp); if (cp) $('continue-wave').textContent = 'WAVE ' + String(cp.wave).padStart(2, '0');
+  $('continue').title = cp ? `Resume at the start of wave ${cp.wave} with ${shortMoney(cp.cash)}, ${cp.owned.filter(Boolean).length} weapons (${DIFFICULTY[cp.difficulty].label})` : '';
+  $('home-best').textContent = best > 0 ? `BEST ${format(best)}${store.data.stats.bestWave ? ' · WAVE ' + store.data.stats.bestWave : ''}` : '';
+}
+function resumeCheckpoint() {
+  const cp = store.data.checkpoint; if (!cp || !loaded) return;
+  audio.unlock(); closeShop(false); audio.setMood('night');
+  if (cp.difficulty !== store.data.settings.difficulty) { store.data.settings.difficulty = cp.difficulty; applySettings(); }
+  sim.restore(cp); beginRun(); lastSig = ''; lastMode = ''; hud();
+  toast(`WAVE ${String(cp.wave).padStart(2, '0')}`, 'CHECKPOINT LOADED · GET READY', 'wave');
+}
+$('continue').addEventListener('click', () => { resumeCheckpoint(); $('continue').blur(); });
+$('retry-wave').addEventListener('click', () => { resumeCheckpoint(); $('retry-wave').blur(); });
+$('to-menu').addEventListener('click', () => { closeShop(false); audio.setMood('night'); sim.reset(); scene.resetFx(); lastSig = ''; lastMode = ''; hud(); $('play').focus(); });
+
+// ── First-run hints: each one appears once, when it becomes relevant ──
+let hintShown = 0;
+function onboarding() {
+  const now = performance.now(); if (now - hintShown < 6000 || now - runStart < 4000) return;
+  const show = (id: string, title: string, sub: string) => { if (store.seen(id)) return false; store.markSeen(id); hintShown = now; toast(title, sub, 'unlock'); return true; };
+  const next = sim.nextMod;
+  if (next !== null && sim.cash >= WEAPONS[next].price && show('afford', 'NEW WEAPON AFFORDABLE', 'PRESS E OR RIGHT-CLICK · ARMORY')) return;
+  if (sim.player.hp <= 45 && show('lowhp', 'RUNNING HOT', 'MEDKITS DROP FROM ENEMIES · FIELD MEDIC IN THE ARMORY')) return;
+  if (sim.lull > 0 && sim.wave >= 2 && show('breather', 'BREATHER', 'A FEW SECONDS BETWEEN WAVES · SHOP, RELOAD, RESET')) return;
+  if (sim.wave >= 3 && sim.jetFuel >= 1 && show('jet', 'JETPACK', 'HOLD SPACE TO FLY OVER THE CROWD')) return;
+  if (sim.wave >= 2 && show('checkpoint', 'CHECKPOINT SAVED', 'EVERY WAVE · IF YOU FALL, RETRY FROM HERE')) return;
+}
+
+// ── Settings: persisted, applied live ──
+let settingsOpen = false, resumeAfterSettings = false, settingsReturn: HTMLElement | null = null;
+const setEl = $('settings');
+function applySettings() {
+  const s = store.data.settings;
+  audio.setVolumes({ master: s.master, music: s.music, sfx: s.sfx });
+  sim.difficulty = { hp: DIFFICULTY[s.difficulty].hp, dmg: DIFFICULTY[s.difficulty].dmg };
+  scene.opts = { shake: s.shake, flashes: s.flashes, damageNumbers: s.damageNumbers };
+  for (const input of setEl.querySelectorAll<HTMLInputElement>('input[data-set]')) {
+    const k = input.dataset.set as keyof Settings;
+    if (input.type === 'range') { input.value = String(Math.round((s[k] as number) * 100)); (input.nextElementSibling as HTMLOutputElement).textContent = input.value; }
+    else input.checked = s[k] as boolean;
+  }
+  for (const b of setEl.querySelectorAll<HTMLButtonElement>('[data-diff]')) { const on = b.dataset.diff === s.difficulty; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); }
+  const midRun = sim.mode === 'playing' || sim.mode === 'paused';
+  $('diff-note').textContent = DIFFICULTY[s.difficulty].note + (midRun ? ' Applies to enemies that spawn from now on.' : '');
+  $('save-state').textContent = store.ok ? 'PROGRESS SAVES ON THIS DEVICE' : 'SAVING UNAVAILABLE (PRIVATE MODE?)';
+}
+function openSettings() {
+  if (settingsOpen) return;
+  settingsOpen = true; settingsReturn = document.activeElement as HTMLElement | null;
+  resumeAfterSettings = sim.mode === 'playing'; if (resumeAfterSettings) sim.mode = 'paused';
+  applySettings(); setEl.classList.remove('hidden'); setEl.querySelector<HTMLElement>('input')?.focus(); hud();
+}
+function closeSettings() {
+  if (!settingsOpen) return;
+  settingsOpen = false; setEl.classList.add('hidden'); store.flush();
+  if (resumeAfterSettings && sim.mode === 'paused') sim.mode = 'playing';
+  lastMode = ''; hud(); settingsReturn?.focus?.();
+}
+function trapFocus(e: KeyboardEvent, root: HTMLElement) {
+  const els = [...root.querySelectorAll<HTMLElement>('button:not(:disabled),input')]; const first = els[0], last = els.at(-1);
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
+}
+setEl.addEventListener('input', e => {
+  const t = e.target as HTMLInputElement, k = t.dataset.set as keyof Settings; if (!k) return;
+  const s = store.data.settings as unknown as Record<string, number | boolean>;
+  s[k] = t.type === 'range' ? Number(t.value) / 100 : t.checked; applySettings(); store.commit();
+  if (t.type === 'range') { audio.unlock(); audio.play('ui'); }
+});
+let resetArmed = 0;
+setEl.addEventListener('click', e => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button'); if (!b) { if (e.target === setEl) closeSettings(); return; }
+  if (b.dataset.set === 'close') closeSettings();
+  else if (b.dataset.diff) { store.data.settings.difficulty = b.dataset.diff as Difficulty; applySettings(); store.commit(); audio.play('ui'); }
+  else if (b.dataset.set === 'reset') {
+    if (performance.now() - resetArmed > 3000) { resetArmed = performance.now(); b.textContent = 'CLICK AGAIN TO ERASE BEST, CHECKPOINT AND HINTS'; window.setTimeout(() => { b.textContent = 'RESET PROGRESS'; }, 3000); return; }
+    resetArmed = 0; store.resetProgress(); best = bestAtRunStart = 0; b.textContent = 'PROGRESS ERASED'; renderHome(); hud();
+  }
+});
+for (const id of ['settings-btn', 'home-settings', 'overlay-settings']) $(id).addEventListener('click', () => { audio.unlock(); openSettings(); });
+
+audio.setEnabled(!store.data.muted); syncSoundButton();
+applySettings(); renderHome();
+scene.onLoad = p => {
+  const play = $<HTMLButtonElement>('play'); $('load-bar').style.width = Math.round(p * 100) + '%';
+  if (p >= 1 && !loaded) { loaded = true; play.disabled = false; play.removeAttribute('aria-busy'); play.querySelector('.play-label')!.textContent = 'PLAY'; play.classList.add('ready'); }
+};
+window.addEventListener('pagehide', () => store.flush());
+qa = installQA(sim, store, () => { lastSig = ''; hud(); });
 scene.onHud = hud; hud();
 new Phaser.Game({
   type: Phaser.AUTO, parent: 'game', width: 1440, height: 810, backgroundColor: '#20192f',
